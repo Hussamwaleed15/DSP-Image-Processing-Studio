@@ -109,4 +109,3 @@ The separate academic submission package contains the editable report and presen
 ## Publication status
 
 The repository contents are prepared for publication, but no staging, commit, remote creation, push, merge, or publication is authorized without explicit project-owner approval.
-

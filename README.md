@@ -92,7 +92,7 @@ python main.py        # from inside the activated virtual environment
 python -m pytest -q
 ```
 
-Expected result: `477 passed`. The GUI tests need a display; on a headless Linux machine, use `xvfb-run -a python -m pytest -q`.
+Expected result: `480 passed`. The GUI tests need a display; on a headless Linux machine, use `xvfb-run -a python -m pytest -q`.
 
 ## Project structure
 
@@ -119,4 +119,5 @@ Expected result: `477 passed`. The GUI tests need a display; on a headless Linux
 
 - Zero padding darkens image borders after blurring, and ideal (sharp-cutoff) frequency masks cause ringing. Both are expected behaviour of these textbook definitions.
 - Frequency operations are limited to 1024×1024 because the direct DFT is O(N³).
-- JPEG output is lossy.
+- JPEG output is lossy (saved at quality 95).
+- Geometric results are limited to 100 megapixels; larger scale factors are refused with a message instead of running out of memory.

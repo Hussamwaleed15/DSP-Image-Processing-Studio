@@ -52,17 +52,47 @@ def _gather(image, rows, columns, inside, fill):
     return np.where(inside, samples, fill)
 
 
+# Largest result a geometric transform may produce (about 10000 x 10000).
+# Larger requests are refused up front instead of exhausting memory.
+MAX_OUTPUT_PIXELS = 100_000_000
+# Output rows are computed in strips of at most this many pixels, which keeps
+# the temporary coordinate grids small even for very large images.
+_STRIP_PIXELS = 1_000_000
+
+
+def _check_output_size(height, width):
+    if height * width > MAX_OUTPUT_PIXELS:
+        raise ValueError(
+            f"The result would be {width}×{height} pixels; the maximum is "
+            f"{MAX_OUTPUT_PIXELS // 1_000_000} megapixels. Use a smaller factor."
+        )
+
+
 def _render(image, output_shape, inverse, interpolation, fill):
     """Inverse mapping: for every output pixel, find its source location.
 
     ``inverse`` maps output coordinates (x, y) to source coordinates.  It is
-    evaluated on whole coordinate grids, so every output pixel is computed in
-    the same vectorised step.
+    evaluated on whole coordinate grids, one horizontal strip of output rows
+    at a time, so every pixel of a strip is computed in one vectorised step.
     """
+    output_height, output_width = output_shape
+    _check_output_size(output_height, output_width)
+    result = np.empty((output_height, output_width) + image.shape[2:], dtype=np.uint8)
+    rows_per_strip = max(1, _STRIP_PIXELS // output_width)
+    for top in range(0, output_height, rows_per_strip):
+        bottom = min(output_height, top + rows_per_strip)
+        result[top:bottom] = _render_rows(
+            image, top, bottom, output_width, inverse, interpolation, fill
+        )
+    return result
+
+
+def _render_rows(image, top, bottom, output_width, inverse, interpolation, fill):
+    """Render output rows ``top``..``bottom - 1`` by inverse mapping."""
     height, width = image.shape[:2]
     out_y, out_x = np.meshgrid(
-        np.arange(output_shape[0], dtype=np.float64),
-        np.arange(output_shape[1], dtype=np.float64),
+        np.arange(top, bottom, dtype=np.float64),
+        np.arange(output_width, dtype=np.float64),
         indexing="ij",
     )
     source_x, source_y = inverse(out_x, out_y)
@@ -82,7 +112,7 @@ def _render(image, output_shape, inverse, interpolation, fill):
     x0 = np.floor(source_x)
     fy = source_y - y0
     fx = source_x - x0
-    total = np.zeros(tuple(output_shape) + image.shape[2:], dtype=np.float64)
+    total = np.zeros(out_x.shape + image.shape[2:], dtype=np.float64)
     for rows, wy in ((y0, 1.0 - fy), (y0 + 1.0, fy)):
         for columns, wx in ((x0, 1.0 - fx), (x0 + 1.0, fx)):
             inside = (rows >= 0) & (rows < height) & (columns >= 0) & (columns < width)
@@ -119,6 +149,7 @@ def scale(image, sx, sy=None, *, interpolation="nearest", antialias=False, fill=
         source = gaussian_blur(image, size=size, sigma=sigma)
     height = max(1, math.floor(image.shape[0] * scale_y + 0.5))
     width = max(1, math.floor(image.shape[1] * scale_x + 0.5))
+    _check_output_size(height, width)
     background = _fill(image, fill)
     return _render(source, (height, width),
                    lambda x, y: ((x + 0.5) / scale_x - 0.5, (y + 0.5) / scale_y - 0.5),
